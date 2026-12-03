@@ -33,7 +33,7 @@
   });
 
   /* ---------- Eingaben ---------- */
-  var FELDER = ['brutto', 'partnerBrutto', 'verlust', 'wk', 'partnerWk', 'kist', 'kvZusatz', 'kinderlos', 'kfbZaehler', 'alleinerziehend'];
+  var FELDER = ['brutto', 'partnerBrutto', 'verlust', 'wk', 'partnerWk', 'kist', 'kvZusatz', 'kinderlos', 'kfbZaehler', 'alleinerziehend', 'kirche', 'verlustZuordnung'];
   var RADIOS = ['fam', 'kinder'];
   var MAX_KINDER = 6;
 
@@ -69,7 +69,9 @@
   function sichtbarkeit(e) {
     var paar = e.haushalt.veranlagung === 'zusammen';
     var k = e.haushalt.kinder;
-    document.querySelectorAll('.nurPaar').forEach(function (el) { el.classList.toggle('hidden', !paar); });
+    document.querySelectorAll('.nurPaar').forEach(function (el) {
+      el.classList.toggle('hidden', !paar || (el.classList.contains('nurKist') && !e.kistSatz));
+    });
     $('ledigKinder').classList.toggle('hidden', paar || k === 0);
     $('kinderlosBox').classList.toggle('hidden', k > 0);
     $('famHint').textContent = paar ? 'Zusammenveranlagung mit Splittingtarif.' : 'Einzelveranlagung, Grundtarif.';
@@ -100,7 +102,9 @@
         partnerWerbungskosten: Math.max(0, zahl('partnerWk', 0)),
         kinder: Math.min(MAX_KINDER, Math.max(0, parseInt(radioWert('kinder'), 10) || 0)),
         kfbZaehler: zahl('kfbZaehler', 0.5) === 1 ? 1 : 0.5,
-        alleinerziehend: $('alleinerziehend').checked
+        alleinerziehend: $('alleinerziehend').checked,
+        kirche: $('kirche').value,
+        verlustZuordnung: $('verlustZuordnung').value
       }
     };
   }
@@ -148,7 +152,7 @@
     );
     if (o.entlastungsbetrag > 0) zeilen.push(['− Entlastungsbetrag Alleinerziehende', -o.entlastungsbetrag, -m.entlastungsbetrag, '']);
     zeilen.push(
-      ['− Sonderausgaben-Pauschbetrag', -o.sonderausgabenPauschale, -m.sonderausgabenPauschale, ''],
+      [o.kistAlsSonderausgabe || m.kistAlsSonderausgabe ? '− Sonderausgaben (gezahlte Kirchensteuer) ²' : '− Sonderausgaben-Pauschbetrag', -o.sonderausgaben, -m.sonderausgaben, ''],
       ['= Zu versteuerndes Einkommen', o.zvE, m.zvE, 'sum']
     );
     if (k > 0) {
@@ -158,7 +162,7 @@
     zeilen.push(['Einkommensteuer' + (paar ? ' (Splitting)' : '') + (k > 0 ? ' ¹' : ''), -o.est, -m.est, '']);
     zeilen.push(
       ['Solidaritätszuschlag', -o.soli, -m.soli, ''],
-      ['Kirchensteuer', -o.kist, -m.kist, '']
+      ['Kirchensteuer' + kistLabel(o, m), -o.kist, -m.kist, '']
     );
     if (k > 0) zeilen.push(['+ Kindergeld (' + (o.kindergeld === k * 259 * 12 ? '' : 'Ihr Anteil, ') + k + ' × 259 €/Monat)', o.kindergeld, m.kindergeld, '']);
     zeilen.push(
@@ -177,7 +181,7 @@
         ? (d > 0 ? '+' : '−') + fmtPp.format(Math.abs(d) * 100) + ' Pp.'
         : eurSigned(d);
       // Farbe nur für Zeilen, die direkt das Netto verändern
-      var neutral = istPct || leer || /versteuerndes|Verlust|Tarif|Kinderfreibetr/.test(z[0]);
+      var neutral = istPct || leer || /versteuerndes|Verlust|Tarif|Kinderfreibetr|Sonderausgaben/.test(z[0]);
       var dCls = neutral ? '' : (d > 0 ? 'pos' : 'neg');
       html += '<tr class="' + (istPct ? '' : z[3]) + '"><td>' + esc(z[0]) + '</td><td>' + f(z[1]) + '</td><td>' + f(z[2]) + '</td><td class="' + dCls + '">' + dTxt + '</td></tr>';
     });
@@ -192,6 +196,19 @@
     } else if (m.zvE === 0 && v.mit.verlust > 0) {
       notiz += '<br><b>Hinweis:</b> Das zu versteuernde Einkommen ist auf 0 € gesunken. Ein Teil des Verlusts verpufft im Grundfreibetrag, deshalb ist die Ersparnis je 100 € geringer.';
     }
+    if (o.kist > 0 || m.kist > 0) {
+      if (o.kistAlsSonderausgabe || m.kistAlsSonderausgabe) {
+        notiz += '<br><b>² Kirchensteuer als Sonderausgabe:</b> Abziehbar ist die im Jahr gezahlte Kirchensteuer (meist die des Vorjahres). ' +
+          'Gerechnet wird mit gleichbleibenden Verhältnissen, also etwa gleich viel wie festgesetzt. Sie ersetzt den Pauschbetrag von ' + eur(o.sonderausgabenPauschale) + '.';
+      }
+      if (o.kirche === 'ich' || o.kirche === 'partner') {
+        notiz += '<br><b>Kirchensteuer bei nur einem Mitglied:</b> Die gemeinsame Einkommensteuer wird im Verhältnis der Steuer aufgeteilt, die jeder auf seine eigenen Einkünfte nach dem Grundtarif zahlen würde. ' +
+          'Kirchensteuer fällt nur auf den Anteil ' + (o.kirche === 'ich' ? 'von Ihnen' : 'Ihres Partners/Ihrer Partnerin') + ' an: ' + pct(o.kistAnteil.anteil) + ' ohne, ' + pct(m.kistAnteil.anteil) + ' mit Verlust. Wem der Verlust zugeordnet ist, verschiebt diesen Anteil.';
+      }
+      if (o.kirchgeldMoeglich || m.kirchgeldMoeglich) {
+        notiz += '<br><b>Achtung, besonderes Kirchgeld:</b> Weil das Kirchenmitglied die geringeren Einkünfte hat, kann statt der Kirchensteuer ein besonderes Kirchgeld nach dem gemeinsamen Einkommen fällig werden (Stufentabelle je Bundesland/Kirche; es gilt der höhere Betrag). Das ist hier nicht berechnet.';
+      }
+    }
     if (k > 0) {
       notiz += '<br><b>¹ Kindergeld oder Freibetrag:</b> Das Finanzamt prüft, was günstiger ist. ' +
         guenstigerText(o, 'Ohne Verlust') + ' ' + guenstigerText(m, 'Mit Verlust') +
@@ -201,6 +218,11 @@
       }
     }
     $('note').innerHTML = notiz;
+  }
+
+  function kistLabel(o, m) {
+    if (o.kirche === 'ich' || o.kirche === 'partner') return ' (Anteil ' + pct(m.kistAnteil.anteil) + ')';
+    return '';
   }
 
   function guenstigerText(r, wann) {

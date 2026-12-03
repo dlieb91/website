@@ -170,6 +170,14 @@
           <div class="unit"><input type="number" id="verlust" min="0" step="500" value="12000"><span>€</span></div>
           <span class="hint" id="verlustHint">Z. B. aus Vermietung (AfA, Zinsen) pro Jahr. Er wird mit dem Gehalt verrechnet.</span>
         </label>
+        <label class="nurPaar hidden">Verlust gehört zu
+          <select id="verlustZuordnung">
+            <option value="haelftig">beiden je zur Hälfte</option>
+            <option value="ich">mir</option>
+            <option value="partner">Partner/in</option>
+          </select>
+          <span class="hint">Z. B. wem die Immobilie gehört. Wirkt nur auf die Aufteilung der Kirchensteuer.</span>
+        </label>
 
         <h3>Abzüge &amp; Pauschalen</h3>
         <label><span id="lblWk">Werbungskosten (tatsächlich)</span>
@@ -185,6 +193,14 @@
             <option value="8">8 % (Bayern, Baden-Württemberg)</option>
             <option value="9">9 % (übrige Bundesländer)</option>
           </select>
+        </label>
+        <label class="nurPaar nurKist hidden">Kirchenmitglied
+          <select id="kirche">
+            <option value="beide">beide</option>
+            <option value="ich">nur ich</option>
+            <option value="partner">nur Partner/in</option>
+          </select>
+          <span class="hint">Ist nur einer Mitglied, zahlt nur er – auf seinen Anteil an der gemeinsamen Steuer.</span>
         </label>
 
         <h3>Sozialversicherung</h3>
@@ -227,7 +243,7 @@
   </div>
 </main>
 
-<p class="disclaimer"><b>Hinweis:</b> Vereinfachte Modellrechnung für Angestellte in der gesetzlichen Kranken- und Rentenversicherung, Einzel- oder Zusammenveranlagung, Rechtsstand 2026. Kinder: alle unter 25 und kindergeldberechtigt; Kindergeld zählt mit dem eigenen Anteil zum Netto. Nicht berücksichtigt: Midijob-Bereich, private Krankenversicherung, weitere Sonderausgaben und außergewöhnliche Belastungen, Progressionsvorbehalt, Kirchensteuer-Kappung. Die Ersparnis entsteht in der Regel über die Steuererklärung (Erstattung) oder vorab über einen Freibetrag im Lohnsteuerabzug. Keine Steuer-, Rechts- oder Anlageberatung. · <a href="../index.html">ImmoCheck</a></p>
+<p class="disclaimer"><b>Hinweis:</b> Vereinfachte Modellrechnung für Angestellte in der gesetzlichen Kranken- und Rentenversicherung, Einzel- oder Zusammenveranlagung, Rechtsstand 2026. Kinder: alle unter 25 und kindergeldberechtigt; Kindergeld zählt mit dem eigenen Anteil zum Netto. Nicht berücksichtigt: Midijob-Bereich, private Krankenversicherung, weitere Sonderausgaben und außergewöhnliche Belastungen, Progressionsvorbehalt, Kirchensteuer-Kappung und besonderes Kirchgeld (nur Hinweis). Gezahlte Kirchensteuer wird als Sonderausgabe abgezogen, unter der Annahme, dass im Vorjahr etwa gleich viel gezahlt wurde. Die Ersparnis entsteht in der Regel über die Steuererklärung (Erstattung) oder vorab über einen Freibetrag im Lohnsteuerabzug. Keine Steuer-, Rechts- oder Anlageberatung. · <a href="../index.html">ImmoCheck</a></p>
 
 <script src="js/steuer.js"></script>
 <script src="js/app.js"></script>

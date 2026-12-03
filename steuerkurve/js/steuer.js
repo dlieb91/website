@@ -43,7 +43,8 @@
     beaFreibetrag: 1464,
     kindergeldMonat: 259,
     entlastungAlleinerziehend: 4260,
-    entlastungJeWeiteresKind: 240
+    entlastungJeWeiteresKind: 240,
+    kirchgeldAbZvE: 50000 // erste Stufe der Kirchgeldtabellen (gemeinsames zvE)
   };
 
   /** Tarifliche Einkommensteuer nach § 32a Abs. 1 EStG (Grundtabelle), ganze Euro. */
@@ -151,6 +152,33 @@
   }
 
   /**
+   * Anteil der gemeinsamen ESt, auf den Kirchensteuer erhoben wird.
+   * Glaubensverschiedene Ehe (nur einer Mitglied): Aufteilung im Verhältnis der
+   * Steuerbeträge nach Grundtarif auf die Summe der Einkünfte jedes Ehegatten
+   * (Kirchensteuergesetze der Länder).
+   */
+  function kirchensteuerAnteil(kirche, zusammen, summeEinkuenfte, p) {
+    if (kirche === 'keiner') return { anteil: 0 };
+    if (!zusammen || kirche === 'beide') return { anteil: 1 };
+    var a = tarifGrund(Math.max(0, summeEinkuenfte[0]), p);
+    var b = tarifGrund(Math.max(0, summeEinkuenfte[1]), p);
+    var anteilIch = a + b > 0 ? a / (a + b) : (summeEinkuenfte[0] >= summeEinkuenfte[1] ? 1 : 0);
+    return { anteil: kirche === 'ich' ? anteilIch : 1 - anteilIch, estIch: a, estPartner: b };
+  }
+
+  /**
+   * Besonderes Kirchgeld in glaubensverschiedener Ehe: möglich, wenn das Mitglied
+   * die geringeren Einkünfte hat und das gemeinsame zvE die erste Tabellenstufe
+   * erreicht. Nur Hinweis – Tabelle je Land/Kirche, hier nicht berechnet.
+   */
+  function kirchgeldHinweis(kirche, zusammen, summeEinkuenfte, zvE, p) {
+    if (!zusammen || (kirche !== 'ich' && kirche !== 'partner')) return false;
+    var mitglied = kirche === 'ich' ? summeEinkuenfte[0] : summeEinkuenfte[1];
+    var anderer = kirche === 'ich' ? summeEinkuenfte[1] : summeEinkuenfte[0];
+    return mitglied < anderer && zvE >= p.kirchgeldAbZvE;
+  }
+
+  /**
    * Gesamtrechnung für ein Szenario (Veranlagung).
    * eingabe: {
    *   brutto, werbungskosten, verlust, kvZusatz, kinderlos, kistSatz,
@@ -159,7 +187,9 @@
    *     partnerBrutto, partnerWerbungskosten,   // nur bei 'zusammen'
    *     kinder: 0..n,
    *     kfbZaehler: 0.5 | 1,                     // nur bei 'einzel' (zusammen immer 1)
-   *     alleinerziehend: bool                     // nur bei 'einzel' mit Kindern
+   *     alleinerziehend: bool,                    // nur bei 'einzel' mit Kindern
+   *     kirche: 'beide' | 'ich' | 'partner',      // nur bei 'zusammen' und kistSatz > 0
+   *     verlustZuordnung: 'ich' | 'partner' | 'haelftig' // für die KiSt-Aufteilung
    *   } }
    */
   function berechne(eingabe, p) {
@@ -187,23 +217,54 @@
     var entlastung = (!zusammen && kinder > 0 && h.alleinerziehend)
       ? p.entlastungAlleinerziehend + p.entlastungJeWeiteresKind * (kinder - 1) : 0;
     var sap = p.sonderausgabenPauschale * (zusammen ? 2 : 1);
-    var zvE = Math.max(0, Math.floor(gde - entlastung - sap - vorsorge));
 
     // Kinder: Günstigerprüfung Kindergeld vs. Kinderfreibeträge (§ 31 EStG)
     var zaehler = zusammen ? 1 : (h.kfbZaehler === 1 ? 1 : 0.5);
     var kfbMoeglich = kinder * (p.kinderfreibetrag + p.beaFreibetrag) * 2 * zaehler;
     var kindergeld = kinder * p.kindergeldMonat * 12 * zaehler; // anzurechnender (eigener) Anteil
-    var zvEmitKfb = Math.max(0, zvE - kfbMoeglich);
-    var estOhneKfb = einkommensteuer(zvE, ver, p);
-    var estMitKfb = einkommensteuer(zvEmitKfb, ver, p);
-    var vorteilKfb = estOhneKfb - estMitKfb;
-    var freibetragGuenstiger = kinder > 0 && vorteilKfb > kindergeld;
 
-    // Festzusetzende ESt: bei Freibetrag wird das Kindergeld hinzugerechnet
-    var est = freibetragGuenstiger ? estMitKfb + kindergeld : estOhneKfb;
-    // Soli und Kirchensteuer immer mit Kinderfreibeträgen (§ 3 Abs. 2 SolZG, § 51a EStG)
-    var solz = soli(estMitKfb, ver, p);
-    var kist = kirchensteuer(estMitKfb, e.kistSatz);
+    // Kirchensteuer: wer ist Mitglied? (bei Ledigen: Mitglied, wenn ein Satz gewählt ist)
+    var kistSatz = e.kistSatz || 0;
+    var kirche = !kistSatz ? 'keiner' : (zusammen ? (h.kirche || 'beide') : 'ich');
+    // Verlustzuordnung (nur für die Aufteilung der Kirchensteuer relevant)
+    var zuordnung = h.verlustZuordnung || 'haelftig';
+    var verlustIch = !zusammen ? verlust : zuordnung === 'ich' ? verlust : zuordnung === 'partner' ? 0 : verlust / 2;
+    var summeEinkuenfte = [p1.einkuenfte - verlustIch, p2 ? p2.einkuenfte - (verlust - verlustIch) : 0];
+    var kistAnteil = kirchensteuerAnteil(kirche, zusammen, summeEinkuenfte, p);
+
+    function steuerlauf(basis) {
+      var zvE = Math.max(0, Math.floor(basis));
+      var zvEmitKfb = Math.max(0, zvE - kfbMoeglich);
+      var estOhneKfb = einkommensteuer(zvE, ver, p);
+      var estMitKfb = einkommensteuer(zvEmitKfb, ver, p);
+      var vorteilKfb = estOhneKfb - estMitKfb;
+      var fbg = kinder > 0 && vorteilKfb > kindergeld;
+      // Soli und Kirchensteuer immer mit Kinderfreibeträgen (§ 3 Abs. 2 SolZG, § 51a EStG)
+      var kistBasis = estMitKfb * kistAnteil.anteil;
+      return {
+        zvE: zvE, zvEmitKfb: zvEmitKfb, estOhneKfb: estOhneKfb, estMitKfb: estMitKfb,
+        vorteilKfb: vorteilKfb, freibetragGuenstiger: fbg,
+        // Festzusetzende ESt: bei Freibetrag wird das Kindergeld hinzugerechnet
+        est: fbg ? estMitKfb + kindergeld : estOhneKfb,
+        soli: soli(estMitKfb, ver, p),
+        kistBasis: kistBasis,
+        kist: kirchensteuer(kistBasis, kistSatz)
+      };
+    }
+
+    // Kirchensteuer ist Sonderausgabe (§ 10 Abs. 1 Nr. 4 EStG) und ersetzt den Pauschbetrag,
+    // wenn sie höher ist. Annahme: im Jahr wird etwa so viel gezahlt wie festgesetzt
+    // (gleichbleibende Verhältnisse) → Fixpunkt-Iteration.
+    var kistAbzug = 0, r = null;
+    for (var i = 0; i < 12; i++) {
+      r = steuerlauf(gde - entlastung - vorsorge - Math.max(sap, kistAbzug));
+      if (Math.abs(r.kist - kistAbzug) < 0.5) break;
+      kistAbzug = r.kist;
+    }
+    var sonderausgaben = Math.max(sap, kistAbzug);
+    var zvE = r.zvE, zvEmitKfb = r.zvEmitKfb, estOhneKfb = r.estOhneKfb, estMitKfb = r.estMitKfb;
+    var vorteilKfb = r.vorteilKfb, freibetragGuenstiger = r.freibetragGuenstiger;
+    var est = r.est, solz = r.soli, kist = r.kist;
     var steuern = est + solz + kist;
     var netto = brutto - sv.summe - steuern + kindergeld;
 
@@ -225,6 +286,12 @@
       entlastungsbetrag: entlastung,
       vorsorge: { summe: vorsorge },
       sonderausgabenPauschale: sap,
+      sonderausgaben: sonderausgaben,
+      kistAlsSonderausgabe: kistAbzug > sap,
+      kirche: kirche,
+      kistAnteil: kistAnteil,
+      kistBasis: r.kistBasis,
+      kirchgeldMoeglich: kirchgeldHinweis(kirche, zusammen, summeEinkuenfte, zvE, p),
       zvE: zvE,
       kinderfreibetragMoeglich: kfbMoeglich,
       kinderfreibetrag: freibetragGuenstiger ? kfbMoeglich : 0,
@@ -281,6 +348,7 @@
     durchschnittssteuersatz: durchschnittssteuersatz,
     soli: soli,
     kirchensteuer: kirchensteuer,
+    kirchensteuerAnteil: kirchensteuerAnteil,
     pvSatzAN: pvSatzAN,
     sozialversicherung: sozialversicherung,
     vorsorgeaufwand: vorsorgeaufwand,

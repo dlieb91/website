@@ -65,4 +65,23 @@ assert.strictEqual(nae.zvE - ae.zvE, 4500);
 assert.strictEqual(ae.kinderfreibetragMoeglich, 2 * 4878);
 assert.strictEqual(ae.kindergeld, 2 * 259 * 6);
 
+// Kirchensteuer: glaubensverschiedene Ehe
+const kb = { brutto: 85000, verlust: 12000, kistSatz: 9 };
+const hh = (kirche, verlustZuordnung) => ({ ...kb, haushalt: { veranlagung: 'zusammen', partnerBrutto: 40000, kirche, verlustZuordnung } });
+const beide = S.berechne(hh('beide')), ich = S.berechne(hh('ich', 'haelftig')), partner = S.berechne(hh('partner', 'haelftig'));
+assert.strictEqual(beide.kistAnteil.anteil, 1);
+assert.ok(Math.abs(ich.kistAnteil.anteil + partner.kistAnteil.anteil - 1) < 1e-9);
+assert.ok(ich.kistAnteil.anteil > 85000 / 125000); // Progression: Anteil größer als Einkommensanteil
+assert.ok(ich.kist < beide.kist && partner.kist < ich.kist);
+// Verlust beim Mitglied senkt dessen Anteil
+assert.ok(S.berechne(hh('ich', 'ich')).kistAnteil.anteil < S.berechne(hh('ich', 'partner')).kistAnteil.anteil);
+assert.strictEqual(partner.kirchgeldMoeglich, true);
+assert.strictEqual(ich.kirchgeldMoeglich, false);
+
+// Kirchensteuer als Sonderausgabe: senkt zvE, ersetzt Pauschbetrag
+const mitK = S.berechne({ brutto: 85000, kistSatz: 9 }), ohneK = S.berechne({ brutto: 85000, kistSatz: 0 });
+assert.ok(mitK.kistAlsSonderausgabe && !ohneK.kistAlsSonderausgabe);
+assert.ok(Math.abs(mitK.sonderausgaben - mitK.kist) < 1);
+assert.ok(Math.abs((ohneK.zvE - mitK.zvE) - (mitK.kist - 36)) <= 1);
+
 console.log('Alle Tests bestanden.');

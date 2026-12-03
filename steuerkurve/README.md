@@ -15,6 +15,10 @@ Start: `index.html` im Browser öffnen (keine Installation, keine externen Bibli
 - Haushalt: ledig (Grundtarif) oder verheiratet (Zusammenveranlagung, Splitting, zweites Gehalt)
 - Kinder 0–6: Günstigerprüfung Kindergeld (259 €/Monat) vs. Kinderfreibeträge (9.756 € je Kind, ledig halb oder voll),
   Soli/Kirchensteuer stets mit Freibeträgen, Entlastungsbetrag für Alleinerziehende, PV-Abschlag ab dem 2. Kind
+- Kirchensteuer bei Ehepaaren: beide / nur ich / nur Partner/in. Bei glaubensverschiedener Ehe Aufteilung der gemeinsamen ESt
+  im Verhältnis der Grundtarif-Steuer auf die Einkünfte jedes Ehegatten; Verlust ist einem Partner oder beiden hälftig zuordenbar.
+  Besonderes Kirchgeld wird nur als Hinweis angezeigt.
+- Gezahlte Kirchensteuer als Sonderausgabe (ersetzt den Pauschbetrag, wenn höher), Annahme gleichbleibender Verhältnisse
 
 ## Aufbau
 - `js/steuer.js` – Rechenkern ohne DOM (auch in Node nutzbar)
