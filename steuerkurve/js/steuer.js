@@ -5,10 +5,9 @@
  * Vereinfachte Modellrechnung für Angestellte in der gesetzlichen
  * Sozialversicherung. Keine Steuerberatung.
  *
- * Erweiterbar: `haushalt.veranlagung` ('einzel' | 'zusammen') und
- * `haushalt.kinder` sind bereits im Datenmodell vorgesehen. Der Tarif kennt das
- * Splittingverfahren schon; Kinderfreibeträge/Kindergeld (Günstigerprüfung)
- * folgen in einer späteren Ausbaustufe.
+ * Haushalt: Einzel- oder Zusammenveranlagung (Splitting), Kinder mit
+ * Günstigerprüfung Kindergeld/Kinderfreibeträge, Entlastungsbetrag für
+ * Alleinerziehende, PV-Beitrag nach Kinderzahl.
  */
 (function (root) {
   'use strict';
@@ -37,7 +36,14 @@
     kvZusatzDurchschnitt: 2.9, // Prozent
     pvSatz: 0.036,
     pvKinderlosZuschlag: 0.006, // trägt das Mitglied allein
-    kvKrankengeldAbschlag: 0.04 // § 10 Abs. 1 Nr. 3 Buchst. a S. 4 EStG
+    pvKinderAbschlag: 0.0025, // je Kind ab dem 2. (unter 25), max. 4
+    kvKrankengeldAbschlag: 0.04, // § 10 Abs. 1 Nr. 3 Buchst. a S. 4 EStG
+    // Kinder 2026 (§ 32 Abs. 6 EStG, § 66 EStG, § 24b EStG) – Beträge je Elternteil
+    kinderfreibetrag: 3414,
+    beaFreibetrag: 1464,
+    kindergeldMonat: 259,
+    entlastungAlleinerziehend: 4260,
+    entlastungJeWeiteresKind: 240
   };
 
   /** Tarifliche Einkommensteuer nach § 32a Abs. 1 EStG (Grundtabelle), ganze Euro. */
@@ -92,6 +98,18 @@
     return Math.floor(est * (satzProzent || 0)) / 100;
   }
 
+  /**
+   * Arbeitnehmer-Satz Pflegeversicherung (§ 55 SGB XI):
+   * kinderlos ab 23: +0,6 %-Pkt.; Eltern ab dem 2. Kind (unter 25) −0,25 %-Pkt. je Kind, max. 4 Kinder Abschlag.
+   */
+  function pvSatzAN(kinder, kinderlos, p) {
+    p = p || P2026;
+    var satz = p.pvSatz / 2;
+    if (kinder > 0) satz -= p.pvKinderAbschlag * Math.min(Math.max(kinder - 1, 0), 4);
+    else if (kinderlos) satz += p.pvKinderlosZuschlag;
+    return satz;
+  }
+
   /** Arbeitnehmeranteile zur Sozialversicherung (Jahr). */
   function sozialversicherung(brutto, opt, p) {
     p = p || P2026;
@@ -101,11 +119,11 @@
     var rv = bRV * p.rvSatz / 2;
     var av = bRV * p.avSatz / 2;
     var kv = bKV * (p.kvSatz + zusatz) / 2;
-    var pv = bKV * (p.pvSatz / 2 + (opt.kinderlos ? p.pvKinderlosZuschlag : 0));
+    var pv = bKV * pvSatzAN(opt.kinder || 0, opt.kinderlos, p);
     return { rv: rv, av: av, kv: kv, pv: pv, summe: rv + av + kv + pv };
   }
 
-  /** Abziehbare Vorsorgeaufwendungen in der Veranlagung (§ 10 EStG, vereinfacht). */
+  /** Abziehbare Vorsorgeaufwendungen einer Person (§ 10 EStG, vereinfacht). */
   function vorsorgeaufwand(sv, p) {
     p = p || P2026;
     var alters = sv.rv; // AN-Anteil seit 2023 voll abziehbar
@@ -114,58 +132,116 @@
     return { alters: alters, sonstige: sonstige, summe: alters + sonstige };
   }
 
+  /** Einkünfte aus nichtselbständiger Arbeit einer Person inkl. SV und Vorsorge. */
+  function person(brutto, werbungskosten, opt, p) {
+    brutto = Math.max(0, brutto || 0);
+    var sv = sozialversicherung(brutto, opt, p);
+    // Pauschale höchstens bis zur Höhe des Bruttos; höhere tatsächliche WK dürfen Einkünfte negativ machen
+    var wkIstPauschale = !((werbungskosten || 0) > p.werbungskostenPauschale);
+    var wk = wkIstPauschale ? Math.min(brutto, p.werbungskostenPauschale) : werbungskosten;
+    return {
+      brutto: brutto, sv: sv, werbungskosten: wk, wkIstPauschale: wkIstPauschale,
+      einkuenfte: brutto - wk, vorsorge: vorsorgeaufwand(sv, p)
+    };
+  }
+
+  function summeSV(a, b) {
+    if (!b) return a;
+    return { rv: a.rv + b.rv, av: a.av + b.av, kv: a.kv + b.kv, pv: a.pv + b.pv, summe: a.summe + b.summe };
+  }
+
   /**
-   * Gesamtrechnung für ein Szenario.
-   * eingabe: { brutto, verlust, werbungskosten, kvZusatz, kinderlos, kistSatz,
-   *            haushalt: { veranlagung: 'einzel', kinder: 0 } }
+   * Gesamtrechnung für ein Szenario (Veranlagung).
+   * eingabe: {
+   *   brutto, werbungskosten, verlust, kvZusatz, kinderlos, kistSatz,
+   *   haushalt: {
+   *     veranlagung: 'einzel' | 'zusammen',
+   *     partnerBrutto, partnerWerbungskosten,   // nur bei 'zusammen'
+   *     kinder: 0..n,
+   *     kfbZaehler: 0.5 | 1,                     // nur bei 'einzel' (zusammen immer 1)
+   *     alleinerziehend: bool                     // nur bei 'einzel' mit Kindern
+   *   } }
    */
   function berechne(eingabe, p) {
     p = p || P2026;
     var e = eingabe;
-    var veranlagung = (e.haushalt && e.haushalt.veranlagung) || 'einzel';
-    var brutto = Math.max(0, e.brutto || 0);
+    var h = e.haushalt || {};
+    var zusammen = h.veranlagung === 'zusammen';
+    var ver = zusammen ? 'zusammen' : 'einzel';
+    var kinder = Math.max(0, Math.floor(h.kinder || 0));
     var verlust = Math.max(0, e.verlust || 0);
+    var svOpt = { kvZusatz: e.kvZusatz, kinderlos: e.kinderlos, kinder: kinder };
 
-    var sv = sozialversicherung(brutto, e, p);
-    // Pauschale höchstens bis zur Höhe des Bruttos; tatsächliche WK darüber dürfen Einkünfte negativ machen
-    var wkIstPauschale = !((e.werbungskosten || 0) > p.werbungskostenPauschale);
-    var wk = wkIstPauschale ? Math.min(brutto, p.werbungskostenPauschale) : e.werbungskosten;
+    var p1 = person(e.brutto, e.werbungskosten, svOpt, p);
+    var p2 = zusammen ? person(h.partnerBrutto, h.partnerWerbungskosten, svOpt, p) : null;
+    var personen = p2 ? [p1, p2] : [p1];
+    var brutto = p1.brutto + (p2 ? p2.brutto : 0);
+    var sv = summeSV(p1.sv, p2 && p2.sv);
+    var wk = p1.werbungskosten + (p2 ? p2.werbungskosten : 0);
+    var vorsorge = p1.vorsorge.summe + (p2 ? p2.vorsorge.summe : 0);
 
-    var einkuenfteNsA = brutto - wk;
-    var gde = einkuenfteNsA - verlust; // horizontaler Verlustausgleich
-    var vorsorge = vorsorgeaufwand(sv, p);
-    var sap = p.sonderausgabenPauschale * (veranlagung === 'zusammen' ? 2 : 1);
-    var zvEroh = gde - sap - vorsorge.summe;
-    var zvE = Math.max(0, Math.floor(zvEroh));
-    // Nicht ausgeglichener Verlust (Verlustrück-/-vortrag, § 10d EStG) – vereinfacht
+    var einkuenfte = p1.einkuenfte + (p2 ? p2.einkuenfte : 0);
+    var gde = einkuenfte - verlust; // Verlustausgleich (bei Zusammenveranlagung auch zwischen Ehegatten)
     var verlustUeberhang = Math.max(0, -gde);
 
-    var est = einkommensteuer(zvE, veranlagung, p);
-    var solz = soli(est, veranlagung, p);
-    var kist = kirchensteuer(est, e.kistSatz);
+    var entlastung = (!zusammen && kinder > 0 && h.alleinerziehend)
+      ? p.entlastungAlleinerziehend + p.entlastungJeWeiteresKind * (kinder - 1) : 0;
+    var sap = p.sonderausgabenPauschale * (zusammen ? 2 : 1);
+    var zvE = Math.max(0, Math.floor(gde - entlastung - sap - vorsorge));
+
+    // Kinder: Günstigerprüfung Kindergeld vs. Kinderfreibeträge (§ 31 EStG)
+    var zaehler = zusammen ? 1 : (h.kfbZaehler === 1 ? 1 : 0.5);
+    var kfbMoeglich = kinder * (p.kinderfreibetrag + p.beaFreibetrag) * 2 * zaehler;
+    var kindergeld = kinder * p.kindergeldMonat * 12 * zaehler; // anzurechnender (eigener) Anteil
+    var zvEmitKfb = Math.max(0, zvE - kfbMoeglich);
+    var estOhneKfb = einkommensteuer(zvE, ver, p);
+    var estMitKfb = einkommensteuer(zvEmitKfb, ver, p);
+    var vorteilKfb = estOhneKfb - estMitKfb;
+    var freibetragGuenstiger = kinder > 0 && vorteilKfb > kindergeld;
+
+    // Festzusetzende ESt: bei Freibetrag wird das Kindergeld hinzugerechnet
+    var est = freibetragGuenstiger ? estMitKfb + kindergeld : estOhneKfb;
+    // Soli und Kirchensteuer immer mit Kinderfreibeträgen (§ 3 Abs. 2 SolZG, § 51a EStG)
+    var solz = soli(estMitKfb, ver, p);
+    var kist = kirchensteuer(estMitKfb, e.kistSatz);
     var steuern = est + solz + kist;
-    var netto = brutto - sv.summe - steuern;
+    var netto = brutto - sv.summe - steuern + kindergeld;
+
+    // Für Diagramm/Tarif: Einkommen, auf das der Tarif tatsächlich angewendet wird
+    var zvETarif = freibetragGuenstiger ? zvEmitKfb : zvE;
+    var estTarif = freibetragGuenstiger ? estMitKfb : estOhneKfb;
 
     return {
+      veranlagung: ver,
+      kinder: kinder,
+      personen: personen,
       brutto: brutto,
       verlust: verlust,
       sv: sv,
       werbungskosten: wk,
-      wkIstPauschale: wkIstPauschale,
-      einkuenfteNsA: einkuenfteNsA,
+      wkIstPauschale: personen.every(function (x) { return x.wkIstPauschale; }),
+      einkuenfteNsA: einkuenfte,
       gesamtbetrag: gde,
-      vorsorge: vorsorge,
+      entlastungsbetrag: entlastung,
+      vorsorge: { summe: vorsorge },
       sonderausgabenPauschale: sap,
       zvE: zvE,
+      kinderfreibetragMoeglich: kfbMoeglich,
+      kinderfreibetrag: freibetragGuenstiger ? kfbMoeglich : 0,
+      freibetragGuenstiger: freibetragGuenstiger,
+      vorteilKinderfreibetrag: vorteilKfb,
+      kindergeld: kindergeld,
+      zvETarif: zvETarif,
+      estTarif: estTarif,
       verlustUeberhang: verlustUeberhang,
       est: est,
       soli: solz,
       kist: kist,
       steuern: steuern,
       netto: netto,
-      grenzsatz: grenzsteuersatz(zvE, veranlagung, p),
-      durchschnittssatz: durchschnittssteuersatz(zvE, veranlagung, p),
-      abgabenquote: brutto > 0 ? (sv.summe + steuern) / brutto : 0
+      grenzsatz: grenzsteuersatz(zvETarif, ver, p),
+      durchschnittssatz: zvETarif > 0 ? estTarif / zvETarif : 0,
+      abgabenquote: brutto > 0 ? (sv.summe + steuern - kindergeld) / brutto : 0
     };
   }
 
@@ -174,13 +250,25 @@
     var ohne = berechne(Object.assign({}, eingabe, { verlust: 0 }), p);
     var mit = berechne(eingabe, p);
     var ersparnis = mit.netto - ohne.netto;
+    // Diagramm: beide Punkte auf gleicher Basis (Kinderfreibeträge wie ohne Verlust),
+    // damit die Fläche die reine Tarifwirkung des Verlusts zeigt.
+    var ver = ohne.veranlagung;
+    var dOhne = ohne.zvETarif;
+    var dMit = Math.max(0, mit.zvE - ohne.kinderfreibetrag);
+    var diagramm = {
+      ohne: dOhne, mit: dMit,
+      grenzOhne: grenzsteuersatz(dOhne, ver, p), grenzMit: grenzsteuersatz(dMit, ver, p),
+      ersparnis: einkommensteuer(dOhne, ver, p) - einkommensteuer(dMit, ver, p)
+    };
     return {
+      diagramm: diagramm,
       ohne: ohne,
       mit: mit,
       ersparnis: ersparnis,
       ersparnisEst: ohne.est - mit.est,
       ersparnisSoli: ohne.soli - mit.soli,
       ersparnisKist: ohne.kist - mit.kist,
+      guenstigerWechsel: ohne.freibetragGuenstiger !== mit.freibetragGuenstiger,
       wirkungsquote: mit.verlust > 0 ? ersparnis / mit.verlust : 0
     };
   }
@@ -193,6 +281,7 @@
     durchschnittssteuersatz: durchschnittssteuersatz,
     soli: soli,
     kirchensteuer: kirchensteuer,
+    pvSatzAN: pvSatzAN,
     sozialversicherung: sozialversicherung,
     vorsorgeaufwand: vorsorgeaufwand,
     berechne: berechne,

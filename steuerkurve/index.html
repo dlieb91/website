@@ -60,6 +60,17 @@
   .unit span{position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:600;pointer-events:none}
   .check{display:flex;align-items:flex-start;gap:9px;font-weight:600}
   .check input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--gold)}
+  .field{display:grid;gap:6px}
+  .flabel{font-size:14px;font-weight:700}
+  .seg{display:flex;background:var(--soft);border:1px solid var(--bd);border-radius:12px;padding:3px;gap:3px}
+  .seg label{flex:1;display:block;font-weight:700;font-size:14px;cursor:pointer}
+  .seg input{position:absolute;opacity:0;pointer-events:none}
+  .seg span{display:block;text-align:center;padding:8px 4px;border-radius:9px;color:var(--mut);transition:background .15s,color .15s}
+  .seg input:checked+span{background:var(--card);color:var(--txt);box-shadow:0 1px 4px rgba(15,23,42,.15)}
+  .seg input:focus-visible+span{box-shadow:0 0 0 3px rgba(199,163,59,.45)}
+  .seg.chips span{padding:8px 0;font-variant-numeric:tabular-nums}
+  .subbox{display:grid;gap:12px;border-left:3px solid var(--gold);padding-left:12px}
+  .hidden{display:none!important}
   .soon{border:1px dashed var(--bd);border-radius:12px;padding:10px 12px;color:var(--mut);font-size:13px}
   .soon b{color:var(--txt)}
   .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
@@ -119,19 +130,54 @@
     <aside class="card">
       <h2>Eingaben</h2>
       <form class="inputs" id="form" autocomplete="off" onsubmit="return false">
-        <label>Bruttojahresgehalt
+        <h3 style="margin-top:0">Haushalt</h3>
+        <div class="field">
+          <span class="flabel" id="lblFam">Familienstand</span>
+          <div class="seg" role="radiogroup" aria-labelledby="lblFam">
+            <label><input type="radio" name="fam" value="einzel" checked><span>Ledig</span></label>
+            <label><input type="radio" name="fam" value="zusammen"><span>Verheiratet</span></label>
+          </div>
+          <span class="hint" id="famHint">Einzelveranlagung, Grundtarif.</span>
+        </div>
+        <div class="field">
+          <span class="flabel" id="lblKinder">Kinder</span>
+          <div class="seg chips" role="radiogroup" aria-labelledby="lblKinder" id="kinderSeg"></div>
+          <span class="hint">Kinder unter 25 mit Anspruch auf Kindergeld.</span>
+        </div>
+        <div class="subbox hidden" id="ledigKinder">
+          <label>Kinderfreibetrag
+            <select id="kfbZaehler">
+              <option value="0.5">halber Freibetrag (Standard)</option>
+              <option value="1">voller Freibetrag (übertragen)</option>
+            </select>
+            <span class="hint">Ledige Eltern bekommen je die Hälfte. Der volle Betrag gilt z. B., wenn der andere Elternteil keinen Unterhalt zahlt.</span>
+          </label>
+          <label class="check"><input type="checkbox" id="alleinerziehend" checked>
+            <span>Alleinerziehend<br><span class="hint">Entlastungsbetrag 4.260 € + 240 € je weiteres Kind</span></span>
+          </label>
+        </div>
+
+        <h3>Einkommen &amp; Verlust</h3>
+        <label><span id="lblBrutto">Bruttojahresgehalt</span>
           <div class="unit"><input type="number" id="brutto" min="0" step="1000" value="85000"><span>€</span></div>
           <span class="hint">Inkl. Weihnachts-/Urlaubsgeld und Boni.</span>
         </label>
+        <label class="nurPaar hidden">Bruttojahresgehalt Partner/in
+          <div class="unit"><input type="number" id="partnerBrutto" min="0" step="1000" value="40000"><span>€</span></div>
+          <span class="hint">0 €, wenn nur eine Person verdient.</span>
+        </label>
         <label>Erwarteter steuerlicher Verlust
           <div class="unit"><input type="number" id="verlust" min="0" step="500" value="12000"><span>€</span></div>
-          <span class="hint">Z. B. aus Vermietung (AfA, Zinsen) pro Jahr. Er wird mit dem Gehalt verrechnet.</span>
+          <span class="hint" id="verlustHint">Z. B. aus Vermietung (AfA, Zinsen) pro Jahr. Er wird mit dem Gehalt verrechnet.</span>
         </label>
 
         <h3>Abzüge &amp; Pauschalen</h3>
-        <label>Werbungskosten (tatsächlich)
+        <label><span id="lblWk">Werbungskosten (tatsächlich)</span>
           <div class="unit"><input type="number" id="wk" min="0" step="100" value="0"><span>€</span></div>
           <span class="hint">Leer oder unter 1.230 € → es gilt die Arbeitnehmer-Pauschale von 1.230 €.</span>
+        </label>
+        <label class="nurPaar hidden">Werbungskosten Partner/in
+          <div class="unit"><input type="number" id="partnerWk" min="0" step="100" value="0"><span>€</span></div>
         </label>
         <label>Kirchensteuer
           <select id="kist">
@@ -146,11 +192,10 @@
           <div class="unit"><input type="number" id="kvZusatz" min="0" max="6" step="0.1" value="2.9"><span>%</span></div>
           <span class="hint">Durchschnitt 2026: 2,9 %. Sie tragen die Hälfte.</span>
         </label>
-        <label class="check"><input type="checkbox" id="kinderlos" checked>
+        <label class="check" id="kinderlosBox"><input type="checkbox" id="kinderlos" checked>
           <span>Kinderlos und mindestens 23 Jahre<br><span class="hint">+0,6 % Pflegeversicherung (Kinderlosenzuschlag)</span></span>
         </label>
-
-        <div class="soon"><b>Haushalt:</b> alleinstehend, Steuerklasse I. Verheiratet (Splitting) und Kinder folgen in einer späteren Version.</div>
+        <div class="hint hidden" id="pvHint"></div>
       </form>
     </aside>
 
@@ -161,7 +206,7 @@
         <div class="chartHead">
           <div>
             <h2 style="margin-bottom:2px">Steuersatz nach zu versteuerndem Einkommen</h2>
-            <div class="hint">Einkommensteuertarif 2026 (ohne Soli und Kirchensteuer). Die Fläche zeigt die Ersparnis an Einkommensteuer.</div>
+            <div class="hint" id="chartHint">Einkommensteuertarif 2026 (ohne Soli und Kirchensteuer). Die Fläche zeigt die Ersparnis an Einkommensteuer.</div>
           </div>
           <div class="legend" aria-hidden="true">
             <span><i class="key" style="border-color:var(--series-1)"></i>Grenzsteuersatz</span>
@@ -182,7 +227,7 @@
   </div>
 </main>
 
-<p class="disclaimer"><b>Hinweis:</b> Vereinfachte Modellrechnung für Angestellte in der gesetzlichen Kranken- und Rentenversicherung, Einzelveranlagung, Rechtsstand 2026. Nicht berücksichtigt: Midijob-Bereich, private Krankenversicherung, weitere Sonderausgaben und außergewöhnliche Belastungen, Progressionsvorbehalt, Kirchensteuer-Kappung. Die Ersparnis entsteht in der Regel über die Steuererklärung (Erstattung) oder vorab über einen Freibetrag im Lohnsteuerabzug. Keine Steuer-, Rechts- oder Anlageberatung. · <a href="../index.html">ImmoCheck</a></p>
+<p class="disclaimer"><b>Hinweis:</b> Vereinfachte Modellrechnung für Angestellte in der gesetzlichen Kranken- und Rentenversicherung, Einzel- oder Zusammenveranlagung, Rechtsstand 2026. Kinder: alle unter 25 und kindergeldberechtigt; Kindergeld zählt mit dem eigenen Anteil zum Netto. Nicht berücksichtigt: Midijob-Bereich, private Krankenversicherung, weitere Sonderausgaben und außergewöhnliche Belastungen, Progressionsvorbehalt, Kirchensteuer-Kappung. Die Ersparnis entsteht in der Regel über die Steuererklärung (Erstattung) oder vorab über einen Freibetrag im Lohnsteuerabzug. Keine Steuer-, Rechts- oder Anlageberatung. · <a href="../index.html">ImmoCheck</a></p>
 
 <script src="js/steuer.js"></script>
 <script src="js/app.js"></script>

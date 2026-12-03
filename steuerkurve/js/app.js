@@ -33,7 +33,20 @@
   });
 
   /* ---------- Eingaben ---------- */
-  var FELDER = ['brutto', 'verlust', 'wk', 'kist', 'kvZusatz', 'kinderlos'];
+  var FELDER = ['brutto', 'partnerBrutto', 'verlust', 'wk', 'partnerWk', 'kist', 'kvZusatz', 'kinderlos', 'kfbZaehler', 'alleinerziehend'];
+  var RADIOS = ['fam', 'kinder'];
+  var MAX_KINDER = 6;
+
+  // Auswahl Kinderzahl 0 … 6
+  $('kinderSeg').innerHTML = Array.apply(null, Array(MAX_KINDER + 1)).map(function (_, i) {
+    return '<label><input type="radio" name="kinder" value="' + i + '"' + (i === 0 ? ' checked' : '') + '><span>' + i + '</span></label>';
+  }).join('');
+
+  function radioWert(name) { var r = document.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; }
+  function setzeRadio(name, wert) {
+    var r = document.querySelector('input[name="' + name + '"][value="' + String(wert).replace(/"/g, '') + '"]');
+    if (r) r.checked = true;
+  }
   function ladeEingaben() {
     try {
       var d = JSON.parse(localStorage.getItem(SPEICHER) || 'null');
@@ -42,12 +55,35 @@
         if (!(f in d)) return;
         if ($(f).type === 'checkbox') $(f).checked = !!d[f]; else $(f).value = d[f];
       });
+      RADIOS.forEach(function (n) { if (n in d) setzeRadio(n, d[n]); });
     } catch (e) { /* ignorieren */ }
   }
   function speichereEingaben() {
     var d = {};
     FELDER.forEach(function (f) { d[f] = $(f).type === 'checkbox' ? $(f).checked : $(f).value; });
+    RADIOS.forEach(function (n) { d[n] = radioWert(n); });
     try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (e) { /* privat */ }
+  }
+
+  /* Felder je nach Haushalt ein-/ausblenden */
+  function sichtbarkeit(e) {
+    var paar = e.haushalt.veranlagung === 'zusammen';
+    var k = e.haushalt.kinder;
+    document.querySelectorAll('.nurPaar').forEach(function (el) { el.classList.toggle('hidden', !paar); });
+    $('ledigKinder').classList.toggle('hidden', paar || k === 0);
+    $('kinderlosBox').classList.toggle('hidden', k > 0);
+    $('famHint').textContent = paar ? 'Zusammenveranlagung mit Splittingtarif.' : 'Einzelveranlagung, Grundtarif.';
+    $('lblBrutto').textContent = paar ? 'Ihr Bruttojahresgehalt' : 'Bruttojahresgehalt';
+    $('lblWk').textContent = paar ? 'Ihre Werbungskosten (tatsächlich)' : 'Werbungskosten (tatsächlich)';
+    $('verlustHint').textContent = paar
+      ? 'Z. B. aus Vermietung (AfA, Zinsen) pro Jahr. Bei Zusammenveranlagung wird er mit beiden Gehältern verrechnet.'
+      : 'Z. B. aus Vermietung (AfA, Zinsen) pro Jahr. Er wird mit dem Gehalt verrechnet.';
+    var pv = $('pvHint');
+    pv.classList.toggle('hidden', k === 0);
+    if (k > 0) {
+      pv.textContent = 'Pflegeversicherung mit ' + k + (k === 1 ? ' Kind' : ' Kindern') + ': ' +
+        fmtPp.format(S.pvSatzAN(k, false) * 100) + ' % Arbeitnehmeranteil' + (k > 1 ? ' (Abschlag ab dem 2. Kind)' : ' (kein Kinderlosenzuschlag)') + '.';
+    }
   }
   function zahl(id, def) { var v = parseFloat($(id).value); return isFinite(v) ? v : def; }
   function eingabe() {
@@ -58,19 +94,29 @@
       kistSatz: zahl('kist', 0),
       kvZusatz: Math.min(10, Math.max(0, zahl('kvZusatz', S.PARAMETER_2026.kvZusatzDurchschnitt))),
       kinderlos: $('kinderlos').checked,
-      haushalt: { veranlagung: 'einzel', kinder: 0 }
+      haushalt: {
+        veranlagung: radioWert('fam') === 'zusammen' ? 'zusammen' : 'einzel',
+        partnerBrutto: Math.max(0, zahl('partnerBrutto', 0)),
+        partnerWerbungskosten: Math.max(0, zahl('partnerWk', 0)),
+        kinder: Math.min(MAX_KINDER, Math.max(0, parseInt(radioWert('kinder'), 10) || 0)),
+        kfbZaehler: zahl('kfbZaehler', 0.5) === 1 ? 1 : 0.5,
+        alleinerziehend: $('alleinerziehend').checked
+      }
     };
   }
 
   /* ---------- Kennzahlen ---------- */
   function renderKpis(v) {
     var ers = v.ersparnis;
+    var haushalt = v.ohne.veranlagung === 'zusammen' || v.ohne.kinder > 0;
+    var titel = haushalt ? 'Haushaltsnetto' : 'Netto';
+    var kg = v.ohne.kindergeld > 0 ? ' · inkl. Kindergeld' : '';
     $('kpis').innerHTML =
-      kpi('Netto ohne Verlust', eur(v.ohne.netto), eur(v.ohne.netto / 12) + ' / Monat', '') +
-      kpi('Netto mit Verlust', eur(v.mit.netto), eur(v.mit.netto / 12) + ' / Monat', '') +
+      kpi(titel + ' ohne Verlust', eur(v.ohne.netto), eur(v.ohne.netto / 12) + ' / Monat' + kg, '') +
+      kpi(titel + ' mit Verlust', eur(v.mit.netto), eur(v.mit.netto / 12) + ' / Monat' + kg, '') +
       kpi('Differenz', eurSigned(ers), eurSigned(ers / 12) + ' / Monat', 'hero') +
       kpi('Ersparnis je 100 € Verlust', v.mit.verlust > 0 ? eur(v.wirkungsquote * 100) : '–',
-        'Grenzsteuersatz ' + pct(v.ohne.grenzsatz) + ' → ' + pct(v.mit.grenzsatz), '');
+        'Grenzsteuersatz ' + pct(v.diagramm.grenzOhne) + ' → ' + pct(v.diagramm.grenzMit), '');
   }
   function kpi(t, wert, sub, cls) {
     return '<div class="kpi ' + cls + '"><small>' + esc(t) + '</small><b>' + esc(wert) + '</b><div class="sub">' + esc(sub) + '</div></div>';
@@ -79,26 +125,48 @@
   /* ---------- Tabelle ---------- */
   function renderTabelle(v, e) {
     var o = v.ohne, m = v.mit;
-    var zeilen = [
-      ['Bruttogehalt', o.brutto, m.brutto, ''],
+    var paar = o.veranlagung === 'zusammen';
+    var k = o.kinder;
+    var pvSatz = S.pvSatzAN(k, e.kinderlos);
+    var zeilen = [];
+    if (paar) {
+      zeilen.push(['Bruttogehälter gesamt', o.brutto, m.brutto, '']);
+      zeilen.push(['Ihr Gehalt', o.personen[0].brutto, m.personen[0].brutto, 'sub']);
+      zeilen.push(['Gehalt Partner/in', o.personen[1].brutto, m.personen[1].brutto, 'sub']);
+    } else {
+      zeilen.push(['Bruttogehalt', o.brutto, m.brutto, '']);
+    }
+    zeilen.push(
       ['− Sozialversicherung (AN-Anteil)', -o.sv.summe, -m.sv.summe, ''],
       ['Rentenversicherung 9,3 %', -o.sv.rv, -m.sv.rv, 'sub'],
       ['Arbeitslosenversicherung 1,3 %', -o.sv.av, -m.sv.av, 'sub'],
       ['Krankenversicherung ' + fmtPct.format((14.6 + e.kvZusatz) / 200), -o.sv.kv, -m.sv.kv, 'sub'],
-      ['Pflegeversicherung ' + fmtPct.format(e.kinderlos ? 0.024 : 0.018), -o.sv.pv, -m.sv.pv, 'sub'],
-      ['− Werbungskosten' + (o.wkIstPauschale ? ' (Pauschale)' : ''), -o.werbungskosten, -m.werbungskosten, ''],
+      ['Pflegeversicherung ' + fmtPp.format(pvSatz * 100) + ' %', -o.sv.pv, -m.sv.pv, 'sub'],
+      ['− Werbungskosten' + (o.wkIstPauschale ? ' (Pauschale' + (paar ? 'n' : '') + ')' : ''), -o.werbungskosten, -m.werbungskosten, ''],
       ['− Steuerlicher Verlust', -o.verlust, -m.verlust, ''],
-      ['− Vorsorgeaufwendungen (abziehbar)', -o.vorsorge.summe, -m.vorsorge.summe, ''],
+      ['− Vorsorgeaufwendungen (abziehbar)', -o.vorsorge.summe, -m.vorsorge.summe, '']
+    );
+    if (o.entlastungsbetrag > 0) zeilen.push(['− Entlastungsbetrag Alleinerziehende', -o.entlastungsbetrag, -m.entlastungsbetrag, '']);
+    zeilen.push(
       ['− Sonderausgaben-Pauschbetrag', -o.sonderausgabenPauschale, -m.sonderausgabenPauschale, ''],
-      ['= Zu versteuerndes Einkommen', o.zvE, m.zvE, 'sum'],
-      ['Einkommensteuer', -o.est, -m.est, ''],
+      ['= Zu versteuerndes Einkommen', o.zvE, m.zvE, 'sum']
+    );
+    if (k > 0) {
+      zeilen.push(['− Kinderfreibeträge (nur wenn günstiger)', -o.kinderfreibetrag, -m.kinderfreibetrag, '']);
+      zeilen.push(['= Einkommen für den Tarif', o.zvETarif, m.zvETarif, 'sum']);
+    }
+    zeilen.push(['Einkommensteuer' + (paar ? ' (Splitting)' : '') + (k > 0 ? ' ¹' : ''), -o.est, -m.est, '']);
+    zeilen.push(
       ['Solidaritätszuschlag', -o.soli, -m.soli, ''],
-      ['Kirchensteuer', -o.kist, -m.kist, ''],
-      ['= Netto (Jahr)', o.netto, m.netto, 'sum'],
+      ['Kirchensteuer', -o.kist, -m.kist, '']
+    );
+    if (k > 0) zeilen.push(['+ Kindergeld (' + (o.kindergeld === k * 259 * 12 ? '' : 'Ihr Anteil, ') + k + ' × 259 €/Monat)', o.kindergeld, m.kindergeld, '']);
+    zeilen.push(
+      ['= ' + (paar || k > 0 ? 'Haushaltsnetto' : 'Netto') + ' (Jahr)', o.netto, m.netto, 'sum'],
       ['Durchschnittssteuersatz (ESt / zvE)', o.durchschnittssatz, m.durchschnittssatz, 'pct'],
       ['Grenzsteuersatz (ESt)', o.grenzsatz, m.grenzsatz, 'pct'],
-      ['Abgabenquote (SV + Steuern / Brutto)', o.abgabenquote, m.abgabenquote, 'pct']
-    ];
+      ['Abgabenquote (SV + Steuern − Kindergeld) / Brutto', o.abgabenquote, m.abgabenquote, 'pct']
+    );
     var html = '<thead><tr><th>Position</th><th>ohne Verlust</th><th>mit Verlust</th><th>Differenz</th></tr></thead><tbody>';
     zeilen.forEach(function (z) {
       var istPct = z[3] === 'pct';
@@ -109,7 +177,7 @@
         ? (d > 0 ? '+' : '−') + fmtPp.format(Math.abs(d) * 100) + ' Pp.'
         : eurSigned(d);
       // Farbe nur für Zeilen, die direkt das Netto verändern
-      var neutral = istPct || leer || /versteuerndes|Verlust/.test(z[0]);
+      var neutral = istPct || leer || /versteuerndes|Verlust|Tarif|Kinderfreibetr/.test(z[0]);
       var dCls = neutral ? '' : (d > 0 ? 'pos' : 'neg');
       html += '<tr class="' + (istPct ? '' : z[3]) + '"><td>' + esc(z[0]) + '</td><td>' + f(z[1]) + '</td><td>' + f(z[2]) + '</td><td class="' + dCls + '">' + dTxt + '</td></tr>';
     });
@@ -117,13 +185,28 @@
 
     var notiz = '<b>So wirkt der Verlust:</b> Er senkt das zu versteuernde Einkommen um ' + eur(o.zvE - m.zvE) +
       '. Weil die Steuer progressiv ist, fällt die Ersparnis im obersten Tarifbereich an, in dem Ihr Einkommen liegt – nicht zum Durchschnittssteuersatz. ' +
+      (paar ? 'Beim Splitting wird das gemeinsame Einkommen halbiert, besteuert und verdoppelt; der Spitzensteuersatz greift daher erst bei doppelt so hohem Einkommen. ' : '') +
       'Die Sozialversicherung ändert sich nicht, denn sie hängt nur am Bruttogehalt.';
     if (m.verlustUeberhang > 0) {
       notiz += '<br><b>Achtung:</b> ' + eur(m.verlustUeberhang) + ' des Verlusts übersteigen Ihre Einkünfte. Dieser Teil kann nur per Verlustrücktrag/-vortrag (§ 10d EStG) in anderen Jahren genutzt werden und ist hier nicht enthalten.';
     } else if (m.zvE === 0 && v.mit.verlust > 0) {
       notiz += '<br><b>Hinweis:</b> Das zu versteuernde Einkommen ist auf 0 € gesunken. Ein Teil des Verlusts verpufft im Grundfreibetrag, deshalb ist die Ersparnis je 100 € geringer.';
     }
+    if (k > 0) {
+      notiz += '<br><b>¹ Kindergeld oder Freibetrag:</b> Das Finanzamt prüft, was günstiger ist. ' +
+        guenstigerText(o, 'Ohne Verlust') + ' ' + guenstigerText(m, 'Mit Verlust') +
+        ' Beim Freibetrag wird das Kindergeld der Einkommensteuer hinzugerechnet; Soli und Kirchensteuer werden immer mit Freibeträgen berechnet.';
+      if (v.guenstigerWechsel) {
+        notiz += ' <b>Durch den Verlust kippt die Prüfung:</b> Der Freibetrag lohnt sich nicht mehr, stattdessen bleibt das Kindergeld voll erhalten. Weil das Finanzamt immer die günstigere Variante wählt, fällt die Ersparnis etwas höher aus als die Fläche im Diagramm.';
+      }
+    }
     $('note').innerHTML = notiz;
+  }
+
+  function guenstigerText(r, wann) {
+    return wann + ': ' + (r.freibetragGuenstiger
+      ? 'Freibetrag günstiger (Steuervorteil ' + eur(r.vorteilKinderfreibetrag) + ' > Kindergeld ' + eur(r.kindergeld) + ').'
+      : 'Kindergeld günstiger (Steuervorteil des Freibetrags nur ' + eur(r.vorteilKinderfreibetrag) + ').');
   }
 
   /* ---------- Diagramm ---------- */
@@ -148,8 +231,16 @@
     var H = W < 560 ? 300 : 380;
     var m = { l: 42, r: W < 560 ? 12 : 150, t: 40, b: 34 };
     var iw = W - m.l - m.r, ih = H - m.t - m.b;
-    var zvOhne = v.ohne.zvE, zvMit = v.mit.zvE;
-    var xMax = niceMax(Math.max(90000, zvOhne * 1.3));
+    var ver = v.ohne.veranlagung;
+    var faktor = ver === 'zusammen' ? 2 : 1;
+    var zvOhne = v.diagramm.ohne, zvMit = v.diagramm.mit;
+    var xMax = niceMax(Math.max(90000 * faktor, zvOhne * 1.3));
+    var gs = function (x) { return S.grenzsteuersatz(x, ver); };
+    var ds = function (x) { return S.durchschnittssteuersatz(x, ver); };
+    var P = S.PARAMETER_2026;
+    $('chartHint').textContent = (ver === 'zusammen' ? 'Splittingtarif 2026 (Ehepaare)' : 'Grundtarif 2026') +
+      ', ohne Soli und Kirchensteuer. Die Fläche zeigt die Ersparnis an Einkommensteuer.';
+    var knicks = [P.grundfreibetrag, P.zone2Ende, P.zone3Ende, P.zone4Ende].map(function (k) { return k * faktor; });
     var yMax = 0.5;
     var X = function (x) { return m.l + x / xMax * iw; };
     var Y = function (y) { return m.t + ih - y / yMax * ih; };
@@ -157,12 +248,12 @@
     var N = 360, pG = [], pD = [];
     for (var i = 0; i <= N; i++) {
       var x = xMax * i / N;
-      pG.push([X(x), Y(S.grenzsteuersatz(x))]);
-      pD.push([X(x), Y(S.durchschnittssteuersatz(x))]);
+      pG.push([X(x), Y(gs(x))]);
+      pD.push([X(x), Y(ds(x))]);
     }
     // Knickstellen exakt treffen
-    [S.PARAMETER_2026.grundfreibetrag, S.PARAMETER_2026.zone2Ende, S.PARAMETER_2026.zone3Ende, S.PARAMETER_2026.zone4Ende].forEach(function (k) {
-      if (k < xMax) { pG.push([X(k), Y(S.grenzsteuersatz(k))]); pG.push([X(k + 1), Y(S.grenzsteuersatz(k + 1))]); }
+    knicks.forEach(function (k) {
+      if (k < xMax) { pG.push([X(k), Y(gs(k))]); pG.push([X(k + faktor), Y(gs(k + faktor))]); }
     });
     pG.sort(function (a, b) { return a[0] - b[0]; });
     var pfad = function (pts) { return 'M' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join('L'); };
@@ -187,10 +278,10 @@
       var schritte = Math.max(2, Math.round((zvOhne - zvMit) / xMax * N));
       for (var j = 0; j <= schritte; j++) {
         var xx = zvMit + (zvOhne - zvMit) * j / schritte;
-        fl.push([X(xx), Y(S.grenzsteuersatz(xx))]);
+        fl.push([X(xx), Y(gs(xx))]);
       }
-      [S.PARAMETER_2026.zone2Ende, S.PARAMETER_2026.zone3Ende, S.PARAMETER_2026.zone4Ende].forEach(function (k) {
-        if (k > zvMit && k < zvOhne) { fl.push([X(k), Y(S.grenzsteuersatz(k))]); fl.push([X(k + 1), Y(S.grenzsteuersatz(k + 1))]); }
+      knicks.forEach(function (k) {
+        if (k > zvMit && k < zvOhne) { fl.push([X(k), Y(gs(k))]); fl.push([X(k + faktor), Y(gs(k + faktor))]); }
       });
       fl.sort(function (a, b) { return a[0] - b[0]; });
       fl.push([X(zvOhne), Y(0)]);
@@ -211,14 +302,14 @@
       if (anchor === 'start' && px + 110 > m.l + iw + m.r) { anchor = 'end'; dx = -6; }
       if (anchor === 'end' && px - 110 < 0) { anchor = 'start'; dx = 6; }
       svg += '<text x="' + (px + dx) + '" y="' + (m.t - 22) + '" text-anchor="' + anchor + '" font-size="12" font-weight="700" fill="var(--txt)">' + mk.txt + '</text>';
-      svg += '<text x="' + (px + dx) + '" y="' + (m.t - 8) + '" text-anchor="' + anchor + '" font-size="11.5" fill="var(--mut)">' + eur(mk.x) + ' · ' + pct(S.grenzsteuersatz(mk.x)) + '</text>';
-      svg += '<circle cx="' + px + '" cy="' + Y(S.grenzsteuersatz(mk.x)) + '" r="5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>';
-      svg += '<circle cx="' + px + '" cy="' + Y(S.durchschnittssteuersatz(mk.x)) + '" r="5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"/>';
+      svg += '<text x="' + (px + dx) + '" y="' + (m.t - 8) + '" text-anchor="' + anchor + '" font-size="11.5" fill="var(--mut)">' + eur(mk.x) + ' · ' + pct(gs(mk.x)) + '</text>';
+      svg += '<circle cx="' + px + '" cy="' + Y(gs(mk.x)) + '" r="5" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>';
+      svg += '<circle cx="' + px + '" cy="' + Y(ds(mk.x)) + '" r="5" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2"/>';
     });
 
     // Direktbeschriftung am Kurvenende (nur Desktop)
     if (m.r > 40) {
-      var yG = Y(S.grenzsteuersatz(xMax)), yD = Y(S.durchschnittssteuersatz(xMax));
+      var yG = Y(gs(xMax)), yD = Y(ds(xMax));
       if (Math.abs(yG - yD) < 30) { var mitte = (yG + yD) / 2; yG = mitte - 15; yD = mitte + 15; }
       svg += '<text x="' + (m.l + iw + 8) + '" y="' + (yG + 4) + '" font-size="12" fill="var(--txt)">Grenzsteuersatz</text>';
       svg += '<text x="' + (m.l + iw + 8) + '" y="' + (yD + 4) + '" font-size="12" fill="var(--txt)">Ø-Steuersatz</text>';
@@ -231,7 +322,7 @@
     svg += '<rect id="hit" x="' + m.l + '" y="' + m.t + '" width="' + iw + '" height="' + ih + '" fill="transparent" style="cursor:crosshair"/>';
     svg += '</svg><div class="tip" id="tip"></div>';
     box.innerHTML = svg;
-    diagramm = { X: X, Y: Y, m: m, iw: iw, xMax: xMax, W: W };
+    diagramm = { X: X, Y: Y, m: m, iw: iw, xMax: xMax, W: W, ver: ver };
     bindeHover();
   }
 
@@ -244,17 +335,17 @@
       var px = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) * skala;
       var x = Math.min(d.xMax, Math.max(0, (px - d.m.l) / d.iw * d.xMax));
       x = Math.round(x / 100) * 100;
-      var g = S.grenzsteuersatz(x), ds = S.durchschnittssteuersatz(x);
+      var g = S.grenzsteuersatz(x, d.ver), dsx = S.durchschnittssteuersatz(x, d.ver);
       var hx = d.X(x);
       document.getElementById('hover').style.display = '';
       var l = document.getElementById('hLine'); l.setAttribute('x1', hx); l.setAttribute('x2', hx);
       var cg = document.getElementById('hG'); cg.setAttribute('cx', hx); cg.setAttribute('cy', d.Y(g));
-      var cd = document.getElementById('hD'); cd.setAttribute('cx', hx); cd.setAttribute('cy', d.Y(ds));
+      var cd = document.getElementById('hD'); cd.setAttribute('cx', hx); cd.setAttribute('cy', d.Y(dsx));
       var tip = $('tip');
       tip.innerHTML = '<b>zvE ' + eur(x) + '</b>' +
         '<div class="row"><i class="dot" style="background:var(--series-1)"></i>Grenzsteuersatz ' + pct(g) + '</div>' +
-        '<div class="row"><i class="dot" style="background:var(--series-2)"></i>Ø-Steuersatz ' + pct(ds) + '</div>' +
-        '<div>Einkommensteuer ' + eur(S.einkommensteuer(x)) + '</div>';
+        '<div class="row"><i class="dot" style="background:var(--series-2)"></i>Ø-Steuersatz ' + pct(dsx) + '</div>' +
+        '<div>Einkommensteuer ' + eur(S.einkommensteuer(x, d.ver)) + '</div>';
       tip.style.display = 'block';
       var tx = hx / skala + 14;
       if (tx + tip.offsetWidth > r.width) tx = hx / skala - tip.offsetWidth - 14;
@@ -276,8 +367,9 @@
       $('explain').innerHTML = 'Tragen Sie einen erwarteten Verlust ein, um die Wirkung zu sehen. Ihr Grenzsteuersatz liegt bei <b>' + pct(o.grenzsatz) + '</b>, Ihr Durchschnittssteuersatz bei <b>' + pct(o.durchschnittssatz) + '</b>.';
       return;
     }
-    $('explain').innerHTML = 'Ihr zu versteuerndes Einkommen sinkt von <b>' + eur(o.zvE) + '</b> auf <b>' + eur(m.zvE) + '</b>. ' +
-      'Die blaue Fläche entspricht <b>' + eur(v.ersparnisEst) + '</b> weniger Einkommensteuer' +
+    $('explain').innerHTML = 'Das Einkommen für den Tarif sinkt von <b>' + eur(v.diagramm.ohne) + '</b> auf <b>' + eur(v.diagramm.mit) + '</b>. ' +
+      'Die blaue Fläche entspricht <b>' + eur(v.diagramm.ersparnis) + '</b> weniger tariflicher Einkommensteuer' +
+      (v.guenstigerWechsel ? ' (gerechnet mit Kinderfreibeträgen; durch den Verlust wird das Kindergeld günstiger, was zusätzlich etwas bringt – Details in der Tabelle)' : '') +
       (v.ersparnisSoli + v.ersparnisKist >= 1 ? ', dazu <b>' + eur(v.ersparnisSoli + v.ersparnisKist) + '</b> Soli/Kirchensteuer' : '') +
       '. Jeder Euro Verlust spart hier im Schnitt <b>' + pct(v.wirkungsquote) + '</b> – deutlich mehr als Ihr Durchschnittssteuersatz von ' + pct(o.durchschnittssatz) + '.';
   }
@@ -286,6 +378,7 @@
   var letzte = null;
   function render() {
     var e = eingabe();
+    sichtbarkeit(e);
     var v = S.vergleich(e);
     letzte = v;
     renderKpis(v);
