@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SteuerKurve by Zahlenkompass</title>
+<meta name="description" content="SteuerKurve by Zahlenkompass: Wie wirkt ein steuerlicher Verlust auf Ihr Gehalt? Grenz- und Durchschnittssteuersatz 2026, Netto vor und nach Verlust.">
+<meta name="theme-color" content="#14213d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314213d'/%3E%3Cpath d='M6 25 C12 24 15 18 18 13 S24 7 27 7' stroke='%23c7a33b' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#f4f7fb; --card:#ffffff; --txt:#101828; --mut:#5f6b7d; --bd:#d9e2ef; --soft:#eef3fb;
+    --navy:#14213d; --gold:#c7a33b; --pos:#15803d; --neg:#b42318;
+    --shadow:0 18px 45px rgba(20,33,61,.10);
+    /* Diagramm-Rollen (validierte Kategorienpalette, Slots 1+2) */
+    --surface-1:#ffffff; --grid:#e6ebf2; --axis:#c3ccd9;
+    --series-1:#257de0; --series-2:#f47230; --area-1:rgba(37,125,224,.22);
+  }
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0b1020; --card:#121a2b; --txt:#eef4ff; --mut:#9aa8bd; --bd:#26344f; --soft:#17223a;
+    --navy:#84a8ff; --gold:#d8b64a; --pos:#4ade80; --neg:#fb7185;
+    --shadow:0 18px 45px rgba(0,0,0,.30);
+    --surface-1:#121a2b; --grid:#202c43; --axis:#34435f;
+    --series-1:#338ced; --series-2:#e76624; --area-1:rgba(51,140,237,.28);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--txt); font-size:16px; line-height:1.45; min-height:100vh;
+    background:radial-gradient(circle at top left,rgba(199,163,59,.16),transparent 34rem),var(--bg);
+  }
+  .appHeader{
+    color:#fff; padding:calc(16px + env(safe-area-inset-top)) 22px 16px;
+    background:linear-gradient(135deg,#101936 0%,#172246 56%,#4b3d17 100%);
+    display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+    box-shadow:0 12px 30px rgba(15,23,42,.18);
+  }
+  .brand{display:flex; align-items:center; gap:12px}
+  .brandLogo{width:48px;height:48px;border-radius:14px;background:#14213d;border:1px solid rgba(255,255,255,.45);display:grid;place-items:center}
+  .brandTitle{font-size:21px;font-weight:800;letter-spacing:-.02em;line-height:1.05}
+  .brandByline{font-size:12px;color:#e6c86a;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-top:2px}
+  .brandSub{font-size:13px;color:rgba(255,255,255,.84);margin-top:3px}
+  .appHeader button{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:11px;padding:8px 12px;font-weight:700;cursor:pointer;font-size:14px}
+  .wrap{max-width:1280px;margin:0 auto;padding:18px}
+  .layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px;align-items:start}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:18px;margin-bottom:16px;box-shadow:var(--shadow)}
+  aside.card{position:sticky;top:14px}
+  h2{font-size:17px;margin:0 0 12px;font-weight:800;letter-spacing:-.01em}
+  h3{font-size:14px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+  .inputs{display:grid;gap:12px}
+  label{font-size:14px;font-weight:700;display:grid;gap:5px}
+  .hint{color:var(--mut);font-size:12.5px;font-weight:400;line-height:1.4}
+  input[type=number],select{width:100%;font-size:16px;padding:9px 10px;border-radius:10px;border:1px solid var(--bd);background:var(--soft);color:var(--txt);font-family:inherit}
+  input:focus,select:focus{outline:none;box-shadow:0 0 0 4px rgba(199,163,59,.25);border-color:var(--gold)}
+  .unit{position:relative}
+  .unit input{padding-right:34px}
+  .unit span{position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:600;pointer-events:none}
+  .check{display:flex;align-items:flex-start;gap:9px;font-weight:600}
+  .check input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--gold)}
+  .soon{border:1px dashed var(--bd);border-radius:12px;padding:10px 12px;color:var(--mut);font-size:13px}
+  .soon b{color:var(--txt)}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+  .kpi{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;box-shadow:var(--shadow)}
+  .kpi small{display:block;color:var(--mut);font-weight:800;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+  .kpi b{display:block;font-size:24px;margin-top:6px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .kpi .sub{color:var(--mut);font-size:13px;margin-top:2px;font-variant-numeric:tabular-nums}
+  .kpi.hero{background:linear-gradient(145deg,#14532d,#15803d);border:0;color:#fff}
+  .kpi.hero small,.kpi.hero .sub{color:rgba(255,255,255,.85)}
+  .pos{color:var(--pos)} .neg{color:var(--neg)}
+  .chartHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--txt)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .key{width:18px;height:0;border-top:2px solid}
+  .keyArea{width:14px;height:12px;border-radius:3px;background:var(--area-1);border:1px solid var(--series-1)}
+  #chart{position:relative;width:100%}
+  #chart svg{display:block;width:100%;height:auto;overflow:visible}
+  .tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--shadow);padding:8px 10px;font-size:12.5px;line-height:1.5;white-space:nowrap;display:none;z-index:5;font-variant-numeric:tabular-nums}
+  .tip .row{display:flex;align-items:center;gap:6px}
+  .tip .dot{width:8px;height:8px;border-radius:50%}
+  .tip b{font-size:13px}
+  .explain{font-size:14px;color:var(--mut);margin:10px 0 0}
+  .explain b{color:var(--txt)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+  th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap}
+  th:first-child,td:first-child{text-align:left;white-space:normal}
+  th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+  tr.sum td{font-weight:800;border-bottom:2px solid var(--bd)}
+  tr.sub td:first-child{padding-left:18px;color:var(--mut)}
+  .tblWrap{overflow-x:auto}
+  .note{background:var(--soft);border:1px solid var(--bd);border-left:4px solid var(--gold);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--mut);margin-top:12px}
+  .note b{color:var(--txt)}
+  .disclaimer{max-width:1280px;margin:0 auto 24px;padding:0 18px;font-size:12.5px;color:var(--mut);line-height:1.55}
+  .disclaimer a{color:inherit}
+  .layout>*{min-width:0}
+  @media(max-width:980px){.layout{grid-template-columns:minmax(0,1fr)}aside.card{position:static}.kpis{grid-template-columns:1fr 1fr}}
+  @media(max-width:520px){.wrap{padding:10px}.kpi b{font-size:20px}.appHeader{padding-left:14px;padding-right:14px}}
+</style>
+</head>
+<body>
+<header class="appHeader">
+  <div class="brand">
+    <div class="brandLogo" aria-hidden="true">
+      <svg width="30" height="30" viewBox="0 0 32 32"><path d="M5 26 C12 25 15 18 18 13 S24 6 28 6" stroke="#c7a33b" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    </div>
+    <div>
+      <div class="brandTitle">SteuerKurve</div>
+      <div class="brandByline">by Zahlenkompass</div>
+      <div class="brandSub">Wie wirkt ein steuerlicher Verlust auf Ihr Gehalt? · Steuerjahr 2026</div>
+    </div>
+  </div>
+  <button id="themeBtn" type="button" aria-label="Hell/Dunkel umschalten">◐ Hell/Dunkel</button>
+</header>
+
+<main class="wrap">
+  <div class="layout">
+    <aside class="card">
+      <h2>Eingaben</h2>
+      <form class="inputs" id="form" autocomplete="off" onsubmit="return false">
+        <label>Bruttojahresgehalt
+          <div class="unit"><input type="number" id="brutto" min="0" step="1000" value="85000"><span>€</span></div>
+          <span class="hint">Inkl. Weihnachts-/Urlaubsgeld und Boni.</span>
+        </label>
+        <label>Erwarteter steuerlicher Verlust
+          <div class="unit"><input type="number" id="verlust" min="0" step="500" value="12000"><span>€</span></div>
+          <span class="hint">Z. B. aus Vermietung (AfA, Zinsen) pro Jahr. Er wird mit dem Gehalt verrechnet.</span>
+        </label>
+
+        <h3>Abzüge &amp; Pauschalen</h3>
+        <label>Werbungskosten (tatsächlich)
+          <div class="unit"><input type="number" id="wk" min="0" step="100" value="0"><span>€</span></div>
+          <span class="hint">Leer oder unter 1.230 € → es gilt die Arbeitnehmer-Pauschale von 1.230 €.</span>
+        </label>
+        <label>Kirchensteuer
+          <select id="kist">
+            <option value="0">keine</option>
+            <option value="8">8 % (Bayern, Baden-Württemberg)</option>
+            <option value="9">9 % (übrige Bundesländer)</option>
+          </select>
+        </label>
+
+        <h3>Sozialversicherung</h3>
+        <label>Zusatzbeitrag Krankenkasse
+          <div class="unit"><input type="number" id="kvZusatz" min="0" max="6" step="0.1" value="2.9"><span>%</span></div>
+          <span class="hint">Durchschnitt 2026: 2,9 %. Sie tragen die Hälfte.</span>
+        </label>
+        <label class="check"><input type="checkbox" id="kinderlos" checked>
+          <span>Kinderlos und mindestens 23 Jahre<br><span class="hint">+0,6 % Pflegeversicherung (Kinderlosenzuschlag)</span></span>
+        </label>
+
+        <div class="soon"><b>Haushalt:</b> alleinstehend, Steuerklasse I. Verheiratet (Splitting) und Kinder folgen in einer späteren Version.</div>
+      </form>
+    </aside>
+
+    <section>
+      <div class="kpis" id="kpis"></div>
+
+      <div class="card">
+        <div class="chartHead">
+          <div>
+            <h2 style="margin-bottom:2px">Steuersatz nach zu versteuerndem Einkommen</h2>
+            <div class="hint">Einkommensteuertarif 2026 (ohne Soli und Kirchensteuer). Die Fläche zeigt die Ersparnis an Einkommensteuer.</div>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span><i class="key" style="border-color:var(--series-1)"></i>Grenzsteuersatz</span>
+            <span><i class="key" style="border-color:var(--series-2)"></i>Durchschnittssteuersatz</span>
+            <span><i class="keyArea"></i>Ersparnis durch Verlust</span>
+          </div>
+        </div>
+        <div id="chart" role="img" aria-label="Diagramm: Grenz- und Durchschnittssteuersatz 2026 mit Markierung vor und nach Verlust"></div>
+        <p class="explain" id="explain"></p>
+      </div>
+
+      <div class="card">
+        <h2>Rechnung im Detail</h2>
+        <div class="tblWrap"><table id="tbl"></table></div>
+        <div class="note" id="note"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<p class="disclaimer"><b>Hinweis:</b> Vereinfachte Modellrechnung für Angestellte in der gesetzlichen Kranken- und Rentenversicherung, Einzelveranlagung, Rechtsstand 2026. Nicht berücksichtigt: Midijob-Bereich, private Krankenversicherung, weitere Sonderausgaben und außergewöhnliche Belastungen, Progressionsvorbehalt, Kirchensteuer-Kappung. Die Ersparnis entsteht in der Regel über die Steuererklärung (Erstattung) oder vorab über einen Freibetrag im Lohnsteuerabzug. Keine Steuer-, Rechts- oder Anlageberatung. · <a href="../index.html">ImmoCheck</a></p>
+
+<script src="js/steuer.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
